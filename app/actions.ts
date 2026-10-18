@@ -4,6 +4,7 @@ import { supabase, supabaseAdmin } from "@/lib/supabase"
 import { revalidatePath } from "next/cache"
 import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
 import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calendar"
+import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 
 // ==============================================================================
 // SEGURANÇA E BANCO DE DADOS
@@ -638,8 +639,6 @@ async function atualizarJogoIndividual(jogo: any, rodadaCartola: number, usarDec
         throw e;
     }
 }
-
-type EstadoPartidaCartola = 'nao_iniciada' | 'em_andamento' | 'encerrada';
 
 function obterEstadoPartidaCartola(partida: any): EstadoPartidaCartola {
   const statusTransmissao = typeof partida?.status_transmissao_tr === 'string'
@@ -1904,9 +1903,11 @@ export async function buscarParciaisAoVivo(jogos: any[]) {
               const jogou = checarJogou(titular.idStr);
               
               if (!jogou) {
-                  const encerrou = jogoEncerrou(titular.clube_id);
-                  if (encerrou) {
-                      const reservaDisponivel = res.find((r: any) => r.jogou && r.pts > 0 && !r.usado);
+                  const estadoJogoTitular = statusClubes[titular.clube_id];
+                  if (estadoJogoTitular !== 'nao_iniciada' && estadoJogoTitular !== undefined) {
+                      const reservaDisponivel = res.find((r: any) =>
+                          !r.usado && deveUsarReservaTemporariamente(jogou, estadoJogoTitular, r.jogou, r.pts)
+                      );
                       if (reservaDisponivel) {
                           reservaDisponivel.usado = true;
                           if (titular.idStr === capitaoId) capitaoId = reservaDisponivel.idStr; 
@@ -2933,8 +2934,16 @@ export async function buscarDetalhesConfrontoAoVivo(timeCasaIdCartola: number, t
               
               for (let i = 0; i < titsByPos[posId].length; i++) {
                   const titular = titsByPos[posId][i];
-                  if (!titular.jogou && jogoEncerrou(titular.clube_id)) {
-                      const rDisponivel = res.find((r: any) => r.jogou && r.pontos > 0 && !r.usado);
+                  const estadoJogoTitular = statusClubes[titular.clube_id];
+                  if (!titular.jogou && estadoJogoTitular !== 'nao_iniciada' && estadoJogoTitular !== undefined) {
+                      const rDisponivel = res.find((r: any) =>
+                          !r.usado && deveUsarReservaTemporariamente(
+                              titular.jogou,
+                              estadoJogoTitular,
+                              r.jogou,
+                              r.pontos
+                          )
+                      );
                       if (rDisponivel) {
                           rDisponivel.usado = true;
                           if (titular.id === capitaoRealId) capitaoRealId = rDisponivel.id;

@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BarChart3, CalendarDays, ChevronRight, CircleAlert, ListChecks, Trophy } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarDays, ChevronRight, CircleAlert, ListChecks, Star, Trophy } from "lucide-react";
 import TeamLink from "./TeamLink";
 import ModalConfrontoAoVivo from "./ModalConfrontoAoVivo";
 import EstatisticasClube from "./EstatisticasClube";
 import EstatisticasEscalacoesClube from "./EstatisticasEscalacoesClube";
+import { FAVORITE_TEAM_KEY, lerTimeFavorito } from "@/lib/favorite-team";
 
 type Team = {
   id: number;
@@ -185,6 +186,11 @@ export default function PerfilPublicoTime({ time, partidas, erroPartidas = false
   const [profileView, setProfileView] = useState<"matches" | "stats">("matches");
   const [matchView, setMatchView] = useState<"finished" | "upcoming">("finished");
   const [selectedMatch, setSelectedMatch] = useState<Partida | null>(null);
+  const [favorito, setFavorito] = useState(false);
+
+  useEffect(() => {
+    setFavorito(lerTimeFavorito(window.localStorage.getItem(FAVORITE_TEAM_KEY))?.id === time.id);
+  }, [time.id]);
 
   const finished = partidas.filter(match => isFinished(match) && (season === "all" || unwrap(match.campeonato)?.ano === season));
   const wins = finished.filter((match) => resultFor(match, time.id) === "V").length;
@@ -232,6 +238,12 @@ export default function PerfilPublicoTime({ time, partidas, erroPartidas = false
     else router.push("/campeonatos");
   }
 
+  function alternarFavorito() {
+    if (favorito) window.localStorage.removeItem(FAVORITE_TEAM_KEY);
+    else window.localStorage.setItem(FAVORITE_TEAM_KEY, JSON.stringify({ id: time.id, nome: time.nome, escudo: time.escudo }));
+    setFavorito(!favorito);
+  }
+
   return (
     <div className="min-h-[100dvh] pb-16 text-slate-100">
       <section className="border-b border-white/[0.07] bg-[#0b0d0b]">
@@ -249,6 +261,7 @@ export default function PerfilPublicoTime({ time, partidas, erroPartidas = false
                 <span className="text-[10px] font-black uppercase tracking-[0.15em] text-yellow-400">Perfil do clube</span>
                 <h1 className="mt-2 text-3xl font-black leading-[0.95] tracking-[-0.045em] text-white sm:text-5xl">{time.nome}</h1>
                 <p className="mt-3 text-sm text-slate-500">Cartoleiro: <strong className="font-semibold text-slate-300">{time.nome_cartola || "Não informado"}</strong></p>
+                <button type="button" onClick={alternarFavorito} aria-pressed={favorito} className={`mt-4 inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[11px] font-black transition-colors ${favorito ? "border-yellow-400/30 bg-yellow-400/10 text-yellow-300" : "border-white/10 bg-white/[0.035] text-slate-300 hover:border-yellow-400/25 hover:text-yellow-300"}`}><Star size={14} fill={favorito ? "currentColor" : "none"} /> {favorito ? "Meu time favoritado" : "Favoritar clube"}</button>
                 <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-2 font-mono text-xs sm:flex sm:flex-wrap">
                   <span><strong className="text-white">{finished.length}</strong> <span className="text-slate-600">jogos</span></span>
                   <span><strong className="text-emerald-400">{wins}</strong> <span className="text-slate-600">vitórias</span></span>

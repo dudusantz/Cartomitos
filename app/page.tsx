@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { buscarMaioresPontuadores, buscarLigaOficial } from '@/app/actions'
+import { buscarMaioresPontuadores, buscarLigaOficial, listarTodosTimes } from '@/app/actions'
+import MeuTimeHome from '@/app/components/public/MeuTimeHome'
 
 // ADDED THIS LINE TO FIX THE VERCEL BUILD ERROR
 export const dynamic = 'force-dynamic';
@@ -8,8 +9,11 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 60
 
 export default async function Home() {
-  const recordes = await buscarMaioresPontuadores() || []
-  const tabelaOficial = await buscarLigaOficial() || []
+  const [recordes, tabelaOficial, timesDisponiveis] = await Promise.all([
+    buscarMaioresPontuadores(),
+    buscarLigaOficial(),
+    listarTodosTimes(),
+  ])
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-7 md:px-10 md:py-10 animate-fadeIn min-h-screen">
@@ -30,6 +34,8 @@ export default async function Home() {
             Ver campeonatos <span aria-hidden="true">→</span>
           </Link>
         </header>
+
+        <MeuTimeHome timesDisponiveis={timesDisponiveis || []} />
         
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 relative z-0">
 

@@ -6,6 +6,7 @@ import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
 import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calendar"
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 import { montarMaioresPontuacoes } from "@/lib/round-center"
+import { resumirAgendaTime } from "@/lib/favorite-team"
 
 // ==============================================================================
 // SEGURANÇA E BANCO DE DADOS
@@ -493,6 +494,30 @@ export async function buscarPerfilPublicoTime(timeId: number) {
   }
 
   return { time, partidas: partidas || [], erroPartidas: false };
+}
+
+export async function buscarResumoMeuTime(timeId: number) {
+  if (!Number.isInteger(timeId) || timeId <= 0) {
+    return { success: false, time: null, proximos: [], resultados: [], msg: 'Clube inválido.' };
+  }
+
+  const [{ data: time, error: erroTime }, { data: partidas, error: erroPartidas }] = await Promise.all([
+    supabase.from('times').select('id,nome,slug,escudo').eq('id', timeId).single(),
+    supabase.from('partidas').select(`
+      id, rodada, rodada_cartola, time_casa, time_visitante, placar_casa, placar_visitante, status,
+      casa:times!partidas_time_casa_fkey(id,nome,slug,escudo),
+      visitante:times!partidas_time_visitante_fkey(id,nome,slug,escudo),
+      campeonato:campeonatos(id,nome,ano,ativo)
+    `).or(`time_casa.eq.${timeId},time_visitante.eq.${timeId}`),
+  ]);
+
+  if (erroTime || !time || erroPartidas) {
+    console.error('Erro ao carregar Meu Time:', erroTime || erroPartidas);
+    return { success: false, time: null, proximos: [], resultados: [], msg: 'Não foi possível carregar a agenda do clube.' };
+  }
+
+  const { proximos, resultados } = resumirAgendaTime(partidas || [], timeId);
+  return { success: true, time, proximos, resultados, msg: null };
 }
 
 export async function buscarEstatisticasEscalacoesClube(timeId: number, ano: number) {

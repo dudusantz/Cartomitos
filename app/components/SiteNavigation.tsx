@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 
 const links = [
   { href: '/', label: 'Início' },
+  { href: '/rodada', label: 'Rodada' },
   { href: '/campeonatos', label: 'Campeonatos' },
   { href: '/campeoes', label: 'Troféus' },
 ]

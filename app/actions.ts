@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
 import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calendar"
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
+import { montarMaioresPontuacoes } from "@/lib/round-center"
 
 // ==============================================================================
 // SEGURANÇA E BANCO DE DADOS
@@ -1999,6 +2000,69 @@ export async function buscarParciaisAoVivo(jogos: any[]) {
   });
 
   return { success: true, jogos: jogosComParcial }
+}
+
+export async function buscarCentralDaRodada() {
+  const statusCartola = await fetchCartola('https://api.cartola.globo.com/mercado/status');
+  const rodada = Number(statusCartola?.rodada_atual);
+
+  if (!Number.isInteger(rodada) || rodada <= 0) {
+    return { success: false, rodada: null, jogos: [], maioresPontuacoes: [], parciaisDisponiveis: false, atualizadoEm: null, msg: 'Não foi possível identificar a rodada atual do Cartola.' };
+  }
+
+  const { data, error } = await supabase
+    .from('partidas')
+    .select(`
+      *,
+      casa:times!partidas_time_casa_fkey(id, nome, slug, escudo, time_id_cartola),
+      visitante:times!partidas_time_visitante_fkey(id, nome, slug, escudo, time_id_cartola),
+      campeonato:campeonatos!inner(id, nome, ano, ativo, tipo, usar_decimais)
+    `)
+    .eq('campeonato.ativo', true)
+    .eq('rodada_cartola', rodada)
+    .order('campeonato_id')
+    .order('rodada')
+    .order('id');
+
+  if (error) {
+    console.error('Erro ao montar a Central da Rodada:', error);
+    return { success: false, rodada, jogos: [], maioresPontuacoes: [], parciaisDisponiveis: false, atualizadoEm: null, msg: 'Não foi possível carregar os confrontos da rodada.' };
+  }
+
+  const jogos = (data || []) as any[];
+  const pendentes = jogos.filter((jogo) => jogo.status !== 'finalizado');
+  const respostaParciais = pendentes.length > 0
+    ? await buscarParciaisAoVivo(pendentes)
+    : { success: true, jogos: [] as any[] };
+  const parciaisPorId = new Map((respostaParciais.jogos || []).map((jogo: any) => [jogo.id, jogo]));
+
+  const jogosExibidos = jogos.map((jogo) => {
+    const parcial: any = parciaisPorId.get(jogo.id);
+    const pontosCasa = parcial
+      ? Number(parcial.placar_casa)
+      : Number(jogo.pontos_reais_casa ?? jogo.placar_casa ?? 0);
+    const pontosVisitante = parcial
+      ? Number(parcial.placar_visitante)
+      : Number(jogo.pontos_reais_visitante ?? jogo.placar_visitante ?? 0);
+
+    return {
+      ...jogo,
+      placar_casa: pontosCasa,
+      placar_visitante: pontosVisitante,
+      pontos_casa: pontosCasa,
+      pontos_visitante: pontosVisitante,
+      is_parcial: Boolean(parcial),
+    };
+  });
+
+  return {
+    success: true,
+    rodada,
+    jogos: jogosExibidos,
+    maioresPontuacoes: montarMaioresPontuacoes(jogosExibidos),
+    parciaisDisponiveis: respostaParciais.success,
+    atualizadoEm: new Date().toISOString(),
+  };
 }
 
 export async function recalcularTabela(id: number) { 

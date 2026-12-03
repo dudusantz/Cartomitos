@@ -8,7 +8,7 @@ import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calenda
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 import { montarMaioresPontuacoes } from "@/lib/round-center"
 import { resumirAgendaTime } from "@/lib/favorite-team"
-import { calcularEsperaRanking } from "@/lib/ranking-refresh"
+import { calcularEsperaRanking, RANKING_REFRESH_INTERVAL_MS, somarParcialRanking } from "@/lib/ranking-refresh"
 import { cookies } from "next/headers"
 import { sessaoAdminValida } from "@/lib/admin-session"
 
@@ -1671,6 +1671,10 @@ export async function gerarMataMataCopa(campeonatoId: number) {
 // ==============================================================================
 
 export async function buscarRankingCompleto() {
+  return montarRankingTemporada();
+}
+
+async function montarRankingTemporada(rodada?: number, calcularParcial?: (escalacao: any) => number) {
   const { data: ligas } = await supabase.from('campeonatos').select('id').eq('tipo', 'pontos_corridos').eq('ativo', true).eq('is_paga', false)
   if (!ligas || ligas.length === 0) return []
 
@@ -1688,14 +1692,28 @@ export async function buscarRankingCompleto() {
       const chunk = meusTimes.slice(i, i + chunkSize);
       const promessas = chunk.map(async (time) => {
           try {
-              const dados = await fetchCartola(`https://api.cartola.globo.com/time/id/${time.time_id_cartola}`);
+              const url = `https://api.cartola.globo.com/time/id/${time.time_id_cartola}`;
+              const dados = rodada && calcularParcial
+                ? await fetchCartola(`${url}/${rodada}`) ?? await fetchCartola(url)
+                : await fetchCartola(url);
               if (!dados) return null;
+              let pontos = Number(dados.pontos_campeonato) || 0;
+              let parcialAplicada = false;
+              if (rodada && calcularParcial && Number(dados.rodada_atual) === rodada && dados.atletas?.length) {
+                  const anterior = rodada > 1 ? await fetchCartola(`${url}/${rodada - 1}`) : null;
+                  const comParcial = somarParcialRanking(rodada, anterior, calcularParcial(dados));
+                  if (comParcial !== null) {
+                      pontos = comParcial;
+                      parcialAplicada = true;
+                  }
+              }
               return {
                   id: time.id, 
                   pos: 0, 
                   time: dados.time.nome, 
                   cartoleiro: dados.time.nome_cartola,
-                  pontos: dados.pontos_campeonato || 0, 
+                  pontos,
+                  parcialAplicada,
                   escudo: dados.time.url_escudo_png
               }
           } catch { return null }
@@ -1794,17 +1812,21 @@ async function salvarTituloCampeao(timeId: number, nomeTime: string, ano: number
 }
 
 const buscarLigaOficialCache = unstable_cache(async () => {
-  const [ranking, statusCartola] = await Promise.all([
-    buscarRankingCompleto(),
-    fetchCartola('https://api.cartola.globo.com/mercado/status'),
-  ]);
+  const statusCartola = await fetchCartola('https://api.cartola.globo.com/mercado/status');
+  const rodada = Number(statusCartola?.rodada_atual);
+  const rodadaEmAndamento = Number(statusCartola?.status_mercado) === 2;
+  const calcularParcial = rodadaEmAndamento && Number.isInteger(rodada) && rodada > 0
+    ? await criarCalculadoraParcial(rodada)
+    : null;
+  const ranking = await montarRankingTemporada(rodada, calcularParcial ?? undefined);
 
   return {
-    ranking: ranking.slice(0, 5),
-    rodadaEmAndamento: Number(statusCartola?.status_mercado) === 2,
+    ranking,
+    rodadaEmAndamento,
+    rodadaParcial: ranking.some((time) => time.parcialAplicada) ? rodada : null,
     atualizadoEm: new Date().toISOString(),
   };
-}, ['ranking-temporada-home-v1'], { revalidate: 180, tags: ['ranking-temporada-home'] });
+}, ['ranking-temporada-v2'], { revalidate: RANKING_REFRESH_INTERVAL_MS / 1000, tags: ['ranking-temporada-home'] });
 
 export async function buscarLigaOficial() {
   return buscarLigaOficialCache();
@@ -1814,15 +1836,15 @@ export async function atualizarLigaOficial() {
   const snapshotAtual = await buscarLigaOficialCache();
   const tentarNovamenteEm = calcularEsperaRanking(snapshotAtual.atualizadoEm);
   if (tentarNovamenteEm > 0) {
-    return { ...snapshotAtual, atualizou: false, tentarNovamenteEm };
+    return { tentarNovamenteEm };
   }
 
   const espera = await reservarAtualizacao('ranking');
-  if (espera > 0) return { ...snapshotAtual, atualizou: false, tentarNovamenteEm: espera };
+  if (espera > 0) return { tentarNovamenteEm: espera };
 
   revalidateTag('ranking-temporada-home');
-  const snapshotAtualizado = await buscarLigaOficialCache();
-  return { ...snapshotAtualizado, atualizou: true, tentarNovamenteEm: 60 };
+  await buscarLigaOficialCache();
+  return { tentarNovamenteEm: 60 };
 }
 
 export async function buscarMaioresPontuadores() {
@@ -1842,23 +1864,7 @@ export async function buscarMaioresPontuadores() {
 }
 
 // OTIMIZADO - SEM MEMORY LEAK E SEM RATE LIMIT
-export async function buscarParciaisAoVivo(jogos: any[]) {
-  if (!jogos || jogos.length === 0) {
-    return { success: true, jogos: [] };
-  }
-
-  const jogosSemRodadaCartola = jogos.filter((jogo) =>
-    !Number.isInteger(Number(jogo.rodada_cartola)) || Number(jogo.rodada_cartola) <= 0
-  );
-
-  if (jogosSemRodadaCartola.length > 0) {
-    return {
-      success: false,
-      jogos: [],
-      msg: 'A rodada do Cartola ainda não foi vinculada a todos os jogos. Configure-a no painel administrativo.'
-    };
-  }
-
+async function criarCalculadoraParcial(rodada?: number) {
   const ts = Date.now();
   
   // 1. Busca pontuações parciais e status dos jogos (Uma única chamada)
@@ -1867,13 +1873,9 @@ export async function buscarParciaisAoVivo(jogos: any[]) {
       fetchCartola(`https://api.cartola.globo.com/partidas?_=${ts}`)
   ]);
 
-  if (!parciaisGerais?.atletas || typeof parciaisGerais.atletas !== 'object') {
-    console.error('Parciais ao vivo indisponíveis: a API do Cartola não retornou os atletas pontuados.');
-    return {
-      success: false,
-      jogos: [],
-      msg: 'As parciais do Cartola estão indisponíveis no momento. Os placares anteriores foram mantidos.'
-    };
+  if (!parciaisGerais?.atletas || typeof parciaisGerais.atletas !== 'object' ||
+      (rodada !== undefined && (Number(parciaisGerais.rodada) !== rodada || Number(partidasCartola?.rodada) !== rodada))) {
+    return null;
   }
   
   const atletasPontuados: Record<string, any> = {};
@@ -1895,7 +1897,7 @@ export async function buscarParciaisAoVivo(jogos: any[]) {
   const jogoEncerrou = (clubeId: number) => statusClubes[clubeId] === 'encerrada';
 
   // 2. FUNÇÃO PURA
-  const calcularTime = (dataTime: any) => {
+  return (dataTime: any) => {
       if (!dataTime || !dataTime.atletas) return 0;
 
       let luxoIdOficial = "0";
@@ -2016,7 +2018,27 @@ export async function buscarParciaisAoVivo(jogos: any[]) {
 
       return parseFloat(somaTotal.toFixed(2));
   };
+}
 
+export async function buscarParciaisAoVivo(jogos: any[]) {
+  if (!jogos?.length) return { success: true, jogos: [] };
+
+  if (jogos.some((jogo) => !Number.isInteger(Number(jogo.rodada_cartola)) || Number(jogo.rodada_cartola) <= 0)) {
+    return {
+      success: false,
+      jogos: [],
+      msg: 'A rodada do Cartola ainda não foi vinculada a todos os jogos. Configure-a no painel administrativo.'
+    };
+  }
+  const ts = Date.now();
+  const calcularTime = await criarCalculadoraParcial();
+  if (!calcularTime) {
+    return {
+      success: false,
+      jogos: [],
+      msg: 'As parciais do Cartola estão indisponíveis no momento. Os placares anteriores foram mantidos.'
+    };
+  }
   // 3. OTIMIZAÇÃO DE PERFORMANCE
   const mapTimes = new Map<number, number>(); 
   jogos.forEach(jogo => {

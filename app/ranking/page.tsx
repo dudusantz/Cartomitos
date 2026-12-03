@@ -1,18 +1,22 @@
 import { cookies } from 'next/headers'
 import { sessaoAdminValida } from '@/lib/admin-session'
 import Link from 'next/link'
-import { buscarRankingCompleto } from '@/app/actions'
+import { buscarLigaOficial, buscarRankingCompleto } from '@/app/actions'
 import BotaoSalvarRanking from '@/app/components/BotaoSalvarRanking'
+import AtualizadorRanking from '@/app/components/public/AtualizadorRanking'
+import { calcularEsperaRanking } from '@/lib/ranking-refresh'
 
 // Como usamos cookies(), a página se torna dinâmica por padrão.
 // 'force-dynamic' garante que sempre verifique o login atualizado.
 export const dynamic = 'force-dynamic'
 
 export default async function RankingGeral() {
-  const ranking = await buscarRankingCompleto()
-  
-  // CORREÇÃO: Verifica o cookie 'admin_session' definido no login manual
-  const isAdmin = await sessaoAdminValida(await cookies())
+  const [snapshot, isAdmin] = await Promise.all([
+    buscarLigaOficial(),
+    cookies().then(sessaoAdminValida),
+  ])
+  const ranking = snapshot.ranking
+  const rankingParaSalvar = isAdmin && snapshot.rodadaParcial !== null ? await buscarRankingCompleto() : ranking
 
   return (
     <div className="min-h-screen bg-[#050505] text-white font-sans pb-20 selection:bg-yellow-500/30 selection:text-black">
@@ -41,15 +45,18 @@ export default async function RankingGeral() {
               Ranking Geral
             </h1>
             <p className="text-gray-500 text-sm md:text-base font-bold uppercase tracking-widest mt-2">
-                Classificação Oficial da Temporada
+                {snapshot.rodadaParcial === null ? 'Classificação da temporada' : `Classificação com parciais da rodada ${snapshot.rodadaParcial}`}
             </p>
+          </div>
+          <div className="mt-4 flex justify-center">
+            <AtualizadorRanking key={snapshot.atualizadoEm} atualizadoEm={snapshot.atualizadoEm} rodadaEmAndamento={snapshot.rodadaEmAndamento} rodadaParcial={snapshot.rodadaParcial} esperaInicial={calcularEsperaRanking(snapshot.atualizadoEm)} />
           </div>
 
           {/* Botão de Salvar (Apenas Admin) */}
-          {isAdmin && ranking && ranking.length > 0 && (
+          {isAdmin && rankingParaSalvar.length > 0 && (
              <div className="flex justify-center mt-8">
                 <BotaoSalvarRanking 
-                    ranking={ranking}
+                    ranking={rankingParaSalvar}
                     tipo="ranking"
                     tituloPadrao={`Ranking Geral ${new Date().getFullYear()}`}
                 />

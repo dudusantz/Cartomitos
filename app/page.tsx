@@ -16,7 +16,7 @@ export default async function Home() {
     buscarLigaOficial(),
     listarTodosTimes(),
   ])
-  const tabelaOficial = ligaOficial.ranking
+  const tabelaOficial = ligaOficial.ranking.slice(0, 5)
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-7 md:px-10 md:py-10 animate-fadeIn min-h-screen">
@@ -50,7 +50,7 @@ export default async function Home() {
                 <h2 className="text-sm font-black flex items-center gap-3 text-white uppercase tracking-widest">
                   <span className="text-lg text-yellow-500">🏆</span> Ranking da Temporada
                 </h2>
-                <AtualizadorRanking key={ligaOficial.atualizadoEm} rodadaEmAndamento={ligaOficial.rodadaEmAndamento} esperaInicial={calcularEsperaRanking(ligaOficial.atualizadoEm)} />
+                <AtualizadorRanking key={ligaOficial.atualizadoEm} atualizadoEm={ligaOficial.atualizadoEm} rodadaEmAndamento={ligaOficial.rodadaEmAndamento} rodadaParcial={ligaOficial.rodadaParcial} esperaInicial={calcularEsperaRanking(ligaOficial.atualizadoEm)} />
               </div>
               
               <div className="w-full">

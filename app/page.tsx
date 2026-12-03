@@ -144,7 +144,7 @@ export default async function Home() {
                         {recordes.length === 0 ? (
                             <div className="p-10 text-center text-gray-600 text-[10px] font-bold uppercase border-dashed">Aguardando jogos.</div>
                         ) : (
-                            recordes.map((recorde: any, index: number) => (
+                            recordes.map((recorde, index) => (
                             <div key={index} className="flex items-center p-5 hover:bg-white/[0.04] transition-colors">
                                 <div className={`font-black text-xl w-8 text-center ${index === 0 ? 'text-yellow-500' : 'text-gray-700'}`}>
                                 {index + 1}
@@ -153,7 +153,7 @@ export default async function Home() {
                                 <div className="flex-1 min-w-0">
                                     <div className="font-bold text-gray-200 text-xs truncate">{recorde.time}</div>
                                     <div className="text-[9px] text-gray-600 font-bold uppercase tracking-wide truncate">
-                                        {recorde.liga} • R{recorde.rodada}
+                                        {recorde.ligaPontosCorridos || 'Sem liga de pontos corridos'}{recorde.rodadaCartola ? ` • R${recorde.rodadaCartola} do Cartola` : ''}
                                     </div>
                                 </div>
                                 <div className="text-right pl-3 shrink-0">

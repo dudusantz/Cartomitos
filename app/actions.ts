@@ -2150,7 +2150,7 @@ async function buscarRecordesDaTemporada(ano: number) {
   const buscarPorLado = async (lado: 'casa' | 'visitante') => {
     const campo = `pontos_reais_${lado}` as const;
     const { data, error } = await supabase.from('partidas')
-      .select(`id, rodada, ${campo}, equipe:times!partidas_time_${lado}_fkey!inner(nome, escudo), liga:campeonatos!inner(nome)`)
+      .select(`id, rodada, rodada_cartola, ${campo}, equipe:times!partidas_time_${lado}_fkey!inner(id, nome, escudo), liga:campeonatos!inner(nome, tipo)`)
       .eq('status', 'finalizado')
       .eq('liga.ano', ano)
       .eq('liga.is_paga', false)
@@ -2161,10 +2161,11 @@ async function buscarRecordesDaTemporada(ano: number) {
       .returns<Array<{
         id: number;
         rodada: number;
+        rodada_cartola: number | null;
         pontos_reais_casa?: number;
         pontos_reais_visitante?: number;
-        equipe: { nome: string; escudo: string };
-        liga: { nome: string };
+        equipe: { id: number; nome: string; escudo: string };
+        liga: { nome: string; tipo: string };
       }>>();
     if (error) {
       console.error('Erro ao consultar recordes da temporada:', error.message);
@@ -2172,17 +2173,45 @@ async function buscarRecordesDaTemporada(ano: number) {
     }
     return (data ?? []).map((jogo) => ({
       id: jogo.id,
+      timeId: jogo.equipe.id,
       time: jogo.equipe.nome,
       escudo: jogo.equipe.escudo,
       pontos: Number(jogo[campo]),
       rodada: jogo.rodada,
+      rodadaCartola: jogo.rodada_cartola,
       liga: jogo.liga.nome,
+      pontosCorridos: jogo.liga.tipo === 'pontos_corridos',
     }));
   };
 
   const [casa, visitante] = await Promise.all([buscarPorLado('casa'), buscarPorLado('visitante')]);
   if (!casa || !visitante) return [];
-  return [...casa, ...visitante].sort((a, b) => b.pontos - a.pontos || a.id - b.id).slice(0, 50);
+  const recordes = [...casa, ...visitante].sort((a, b) => b.pontos - a.pontos || a.id - b.id).slice(0, 50);
+  const idsTimes = [...new Set(recordes.filter((recorde) => !recorde.pontosCorridos).map((recorde) => recorde.timeId))];
+  const ligasPorTime = new Map<number, Set<string>>();
+
+  if (idsTimes.length > 0) {
+    const { data, error } = await supabase.from('classificacao')
+      .select('time_id, liga:campeonatos!inner(nome)')
+      .in('time_id', idsTimes)
+      .eq('liga.ano', ano)
+      .eq('liga.tipo', 'pontos_corridos')
+      .eq('liga.is_paga', false)
+      .returns<Array<{ time_id: number; liga: { nome: string } }>>();
+    if (error) console.error('Erro ao consultar ligas dos recordistas:', error.message);
+    for (const { time_id, liga } of data ?? []) {
+      const ligas = ligasPorTime.get(time_id) ?? new Set<string>();
+      ligas.add(liga.nome);
+      ligasPorTime.set(time_id, ligas);
+    }
+  }
+
+  return recordes.map(({ timeId, pontosCorridos, ...recorde }) => ({
+    ...recorde,
+    ligaPontosCorridos: pontosCorridos
+      ? recorde.liga
+      : [...(ligasPorTime.get(timeId) ?? [])].sort((a, b) => a.localeCompare(b, 'pt-BR')).join(' / ') || null,
+  }));
 }
 
 export async function adicionarTituloManual(timeId: number, nome: string, ano: number) {

@@ -95,7 +95,7 @@ export default async function RecordesPage() {
                             <div className="absolute inset-0 bg-gradient-to-b from-gray-600/5 to-transparent"></div>
                             <h3 className="text-white font-bold truncate text-lg relative z-10 mb-1">{segundo.time}</h3>
                             <div className="flex items-center justify-center gap-2 mb-3 relative z-10">
-                                <span className="text-[9px] bg-white/5 text-gray-400 px-2 py-0.5 rounded font-bold uppercase tracking-wider">{segundo.liga}</span>
+                                <span className="text-[9px] bg-white/5 text-gray-400 px-2 py-0.5 rounded font-bold uppercase tracking-wider">{segundo.ligaPontosCorridos || 'Sem liga de pontos corridos'}</span>
                             </div>
                             <span className="text-4xl font-black text-gray-300 relative z-10 tracking-tighter">{Number(segundo.pontos).toFixed(2)}</span>
                             <span className="text-[9px] text-gray-600 font-bold uppercase tracking-widest mt-1">Pontos</span>
@@ -116,7 +116,7 @@ export default async function RecordesPage() {
                             <div className="absolute inset-0 bg-gradient-to-b from-yellow-500/10 to-transparent"></div>
                             <h3 className="text-white font-black truncate text-2xl md:text-3xl mb-1 relative z-10">{primeiro.time}</h3>
                             <div className="flex items-center justify-center gap-2 mb-4 relative z-10">
-                                <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider border border-yellow-500/20">{primeiro.liga}</span>
+                                <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider border border-yellow-500/20">{primeiro.ligaPontosCorridos || 'Sem liga de pontos corridos'}</span>
                             </div>
                             <span className="text-6xl font-black text-white relative z-10 tracking-tighter drop-shadow-lg">{Number(primeiro.pontos).toFixed(2)}</span>
                             <span className="text-[10px] text-yellow-500/50 font-bold uppercase tracking-[0.3em] mt-2">Recorde Absoluto</span>
@@ -136,7 +136,7 @@ export default async function RecordesPage() {
                             <div className="absolute inset-0 bg-gradient-to-b from-orange-800/10 to-transparent"></div>
                             <h3 className="text-white font-bold truncate text-lg relative z-10 mb-1">{terceiro.time}</h3>
                             <div className="flex items-center justify-center gap-2 mb-3 relative z-10">
-                                <span className="text-[9px] bg-white/5 text-gray-400 px-2 py-0.5 rounded font-bold uppercase tracking-wider">{terceiro.liga}</span>
+                                <span className="text-[9px] bg-white/5 text-gray-400 px-2 py-0.5 rounded font-bold uppercase tracking-wider">{terceiro.ligaPontosCorridos || 'Sem liga de pontos corridos'}</span>
                             </div>
                             <span className="text-4xl font-black text-orange-200/80 relative z-10 tracking-tighter">{Number(terceiro.pontos).toFixed(2)}</span>
                             <span className="text-[9px] text-gray-600 font-bold uppercase tracking-widest mt-1">Pontos</span>
@@ -153,7 +153,7 @@ export default async function RecordesPage() {
                         <span className="text-gray-600 text-[10px] font-bold uppercase tracking-wider">Top 50</span>
                     </div>
                     <div className="divide-y divide-white/[0.03]">
-                        {resto.map((rec: any, idx: number) => (
+                        {resto.map((rec, idx) => (
                             <div key={idx} className="flex items-center p-4 hover:bg-white/[0.02] transition-colors group">
                                 <div className="w-12 font-bold text-gray-600 text-center text-sm">{idx + 4}º</div>
                                 
@@ -162,8 +162,8 @@ export default async function RecordesPage() {
                                 <div className="flex-1 min-w-0 pr-4">
                                     <h4 className="text-white font-bold text-sm group-hover:text-blue-400 transition-colors truncate">{rec.time}</h4>
                                     <div className="flex items-center gap-2 mt-1">
-                                        <span className="text-[9px] uppercase font-bold bg-white/5 text-gray-500 px-1.5 py-0.5 rounded truncate max-w-[120px]">{rec.liga}</span>
-                                        <span className="text-[9px] uppercase font-bold text-gray-600">R{rec.rodada}</span>
+                                        <span className="text-[9px] uppercase font-bold bg-white/5 text-gray-500 px-1.5 py-0.5 rounded">{rec.ligaPontosCorridos || 'Sem liga de pontos corridos'}</span>
+                                        {rec.rodadaCartola && <span className="shrink-0 text-[9px] uppercase font-bold text-gray-600">R{rec.rodadaCartola} do Cartola</span>}
                                     </div>
                                 </div>
 

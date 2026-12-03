@@ -1848,19 +1848,7 @@ export async function atualizarLigaOficial() {
 }
 
 export async function buscarMaioresPontuadores() {
-  const { data: partidas } = await supabase.from('partidas').select(`
-      rodada, pontos_reais_casa, pontos_reais_visitante,
-      casa:times!partidas_time_casa_fkey(nome, escudo), visitante:times!partidas_time_visitante_fkey(nome, escudo), liga:campeonatos(nome, is_paga)
-    `).eq('status', 'finalizado')
-
-  if (!partidas) return []
-  let lista: any[] = []
-  partidas.forEach((j: any) => {
-    if (j.liga?.is_paga) return;
-    if (j.pontos_reais_casa) lista.push({ time: j.casa.nome, escudo: j.casa.escudo, pontos: j.pontos_reais_casa, rodada: j.rodada, liga: j.liga?.nome })
-    if (j.pontos_reais_visitante) lista.push({ time: j.visitante.nome, escudo: j.visitante.escudo, pontos: j.pontos_reais_visitante, rodada: j.rodada, liga: j.liga?.nome })
-  })
-  return lista.sort((a, b) => b.pontos - a.pontos).slice(0, 5)
+  return (await buscarTodosRecordes()).slice(0, 5);
 }
 
 // OTIMIZADO - SEM MEMORY LEAK E SEM RATE LIMIT
@@ -2154,37 +2142,47 @@ export async function buscarTabela(id: number) {
 }
 
 export async function buscarTodosRecordes() {
-  const { data: partidas } = await supabase.from('partidas').select(`
-      rodada, pontos_reais_casa, pontos_reais_visitante,
-      casa:times!partidas_time_casa_fkey(nome, escudo), 
-      visitante:times!partidas_time_visitante_fkey(nome, escudo), 
-      liga:campeonatos(nome, ativo, tipo, is_paga)
-    `).eq('status', 'finalizado')
+  const ano = Number(new Intl.DateTimeFormat('pt-BR', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()));
+  return buscarRecordesDaTemporada(ano);
+}
 
-  if (!partidas) return []
-
-  let lista: any[] = []
-  
-  partidas.forEach((j: any) => {
-    if (j.liga?.ativo === true && j.liga?.tipo === 'pontos_corridos' && j.liga?.is_paga === false) {
-        if (j.pontos_reais_casa) lista.push({ 
-            time: j.casa.nome, 
-            escudo: j.casa.escudo, 
-            pontos: j.pontos_reais_casa, 
-            rodada: j.rodada, 
-            liga: j.liga?.nome 
-        })
-        if (j.pontos_reais_visitante) lista.push({ 
-            time: j.visitante.nome, 
-            escudo: j.visitante.escudo, 
-            pontos: j.pontos_reais_visitante, 
-            rodada: j.rodada, 
-            liga: j.liga?.nome 
-        })
+async function buscarRecordesDaTemporada(ano: number) {
+  const buscarPorLado = async (lado: 'casa' | 'visitante') => {
+    const campo = `pontos_reais_${lado}` as const;
+    const { data, error } = await supabase.from('partidas')
+      .select(`id, rodada, ${campo}, equipe:times!partidas_time_${lado}_fkey!inner(nome, escudo), liga:campeonatos!inner(nome)`)
+      .eq('status', 'finalizado')
+      .eq('liga.ano', ano)
+      .eq('liga.is_paga', false)
+      .not(campo, 'is', null)
+      .order(campo, { ascending: false })
+      .order('id')
+      .limit(50)
+      .returns<Array<{
+        id: number;
+        rodada: number;
+        pontos_reais_casa?: number;
+        pontos_reais_visitante?: number;
+        equipe: { nome: string; escudo: string };
+        liga: { nome: string };
+      }>>();
+    if (error) {
+      console.error('Erro ao consultar recordes da temporada:', error.message);
+      return null;
     }
-  })
+    return (data ?? []).map((jogo) => ({
+      id: jogo.id,
+      time: jogo.equipe.nome,
+      escudo: jogo.equipe.escudo,
+      pontos: Number(jogo[campo]),
+      rodada: jogo.rodada,
+      liga: jogo.liga.nome,
+    }));
+  };
 
-  return lista.sort((a, b) => b.pontos - a.pontos).slice(0, 50)
+  const [casa, visitante] = await Promise.all([buscarPorLado('casa'), buscarPorLado('visitante')]);
+  if (!casa || !visitante) return [];
+  return [...casa, ...visitante].sort((a, b) => b.pontos - a.pontos || a.id - b.id).slice(0, 50);
 }
 
 export async function adicionarTituloManual(timeId: number, nome: string, ano: number) {
@@ -2440,7 +2438,7 @@ export async function salvarRecordes(ano: number) {
     const ranking = await buscarRankingCompleto();
     const maiorPontuador = ranking.length > 0 ? ranking[0] : null;
 
-    const recordesRodada = await buscarTodosRecordes();
+    const recordesRodada = await buscarRecordesDaTemporada(ano);
     const mitoRodada = recordesRodada.length > 0 ? recordesRodada[0] : null;
 
     if (!maiorPontuador && !mitoRodada) {

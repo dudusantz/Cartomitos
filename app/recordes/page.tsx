@@ -9,10 +9,10 @@ import { Trophy, History, Crown } from 'lucide-react'
 export const dynamic = 'force-dynamic'
 
 export default async function RecordesPage() {
-  const recordes = await buscarTodosRecordes()
-  
-  // Verifica se é admin lendo o cookie
-  const isAdmin = await sessaoAdminValida(await cookies())
+  const [recordes, isAdmin] = await Promise.all([
+    buscarTodosRecordes(),
+    cookies().then(sessaoAdminValida),
+  ])
 
   // Separa o Top 3 do resto
   const [primeiro, segundo, terceiro, ...resto] = recordes || []
@@ -60,7 +60,7 @@ export default async function RecordesPage() {
                     Hall da Fama
                 </h1>
                 <p className="text-gray-500 max-w-lg mx-auto text-sm md:text-base leading-relaxed">
-                    Os recordes são atualizados em tempo real conforme os jogos das ligas de <strong>Pontos Corridos</strong> ativas são finalizados.
+                    Maiores pontuações em jogos finalizados das ligas e copas gratuitas da temporada.
                 </p>
             </div>
         </div>
@@ -75,7 +75,7 @@ export default async function RecordesPage() {
                 </div>
                 <h3 className="text-xl font-bold text-white mb-2">Ainda sem recordes</h3>
                 <p className="text-gray-500 text-sm max-w-md mx-auto">
-                    Para aparecer aqui, o campeonato deve ser de <strong>Pontos Corridos</strong> e estar <strong>Ativo</strong>. Ligas finalizadas ou Mata-Mata/Copa não contam para o recorde.
+                    Os recordes aparecem quando os resultados dos jogos da temporada são confirmados.
                 </p>
             </div>
         ) : (

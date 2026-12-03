@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { buscarMaioresPontuadores, buscarLigaOficial, listarTodosTimes } from '@/app/actions'
 import MeuTimeHome from '@/app/components/public/MeuTimeHome'
+import AtualizadorRanking from '@/app/components/public/AtualizadorRanking'
+import { calcularEsperaRanking } from '@/lib/ranking-refresh'
 
 // ADDED THIS LINE TO FIX THE VERCEL BUILD ERROR
 export const dynamic = 'force-dynamic';
@@ -9,11 +11,12 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 60
 
 export default async function Home() {
-  const [recordes, tabelaOficial, timesDisponiveis] = await Promise.all([
+  const [recordes, ligaOficial, timesDisponiveis] = await Promise.all([
     buscarMaioresPontuadores(),
     buscarLigaOficial(),
     listarTodosTimes(),
   ])
+  const tabelaOficial = ligaOficial.ranking
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-7 md:px-10 md:py-10 animate-fadeIn min-h-screen">
@@ -47,9 +50,7 @@ export default async function Home() {
                 <h2 className="text-sm font-black flex items-center gap-3 text-white uppercase tracking-widest">
                   <span className="text-lg text-yellow-500">🏆</span> Ranking da Temporada
                 </h2>
-                <span className="text-[9px] font-bold text-yellow-500/80 border border-yellow-500/20 px-3 py-1 rounded-full uppercase tracking-widest bg-yellow-500/5">
-                  Top 5
-                </span>
+                <AtualizadorRanking key={ligaOficial.atualizadoEm} rodadaEmAndamento={ligaOficial.rodadaEmAndamento} esperaInicial={calcularEsperaRanking(ligaOficial.atualizadoEm)} />
               </div>
               
               <div className="w-full">

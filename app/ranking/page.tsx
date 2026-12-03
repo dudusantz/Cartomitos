@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { sessaoAdminValida } from '@/lib/admin-session'
 import Link from 'next/link'
 import { buscarRankingCompleto } from '@/app/actions'
 import BotaoSalvarRanking from '@/app/components/BotaoSalvarRanking'
@@ -11,8 +12,7 @@ export default async function RankingGeral() {
   const ranking = await buscarRankingCompleto()
   
   // CORREÇÃO: Verifica o cookie 'admin_session' definido no login manual
-  const cookieStore = await cookies()
-  const isAdmin = cookieStore.has('admin_session')
+  const isAdmin = await sessaoAdminValida(await cookies())
 
   return (
     <div className="min-h-screen bg-[#050505] text-white font-sans pb-20 selection:bg-yellow-500/30 selection:text-black">

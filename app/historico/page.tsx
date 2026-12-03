@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { sessaoAdminValida } from '@/lib/admin-session'
 import Link from 'next/link'
 import { listarAnosHistorico } from '@/app/actions'
 import BotaoExcluirHistorico from '../components/BotaoExcluirHistorico'
@@ -18,8 +19,7 @@ export default async function HistoricoPage({ searchParams }: PageProps) {
   const anos = await listarAnosHistorico(tipo)
 
   // 3. Verifica se é Admin (CORREÇÃO: Lendo o cookie de sessão)
-  const cookieStore = await cookies()
-  const isAdmin = cookieStore.has('admin_session')
+  const isAdmin = await sessaoAdminValida(await cookies())
 
   // 4. Configura textos e links dinamicamente
   const titulo = tipo === 'recordes' ? 'Galeria de Recordes' : 'Arquivo de Rankings'

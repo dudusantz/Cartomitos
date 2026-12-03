@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { sessaoAdminValida } from '@/lib/admin-session'
 import Link from 'next/link'
 import { buscarTodosRecordes } from '@/app/actions'
 import BotaoSalvarRecordes from '@/app/components/BotaoSalvarRecordes'
@@ -11,8 +12,7 @@ export default async function RecordesPage() {
   const recordes = await buscarTodosRecordes()
   
   // Verifica se é admin lendo o cookie
-  const cookieStore = await cookies()
-  const isAdmin = cookieStore.has('admin_session')
+  const isAdmin = await sessaoAdminValida(await cookies())
 
   // Separa o Top 3 do resto
   const [primeiro, segundo, terceiro, ...resto] = recordes || []

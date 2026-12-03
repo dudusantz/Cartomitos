@@ -1,12 +1,16 @@
 'use server'
 
-import { supabase, supabaseAdmin } from "@/lib/supabase"
-import { revalidatePath } from "next/cache"
+import { supabase } from "@/lib/supabase"
+import { reservarAtualizacao, supabaseAdmin } from "@/lib/supabase-admin"
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache"
 import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
 import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calendar"
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 import { montarMaioresPontuacoes } from "@/lib/round-center"
 import { resumirAgendaTime } from "@/lib/favorite-team"
+import { calcularEsperaRanking } from "@/lib/ranking-refresh"
+import { cookies } from "next/headers"
+import { sessaoAdminValida } from "@/lib/admin-session"
 
 // ==============================================================================
 // SEGURANÇA E BANCO DE DADOS
@@ -20,15 +24,8 @@ function getDb() {
 
 // 2. Trava de Segurança Pública (Impede que hackers chamem suas funções)
 async function verificarAdmin() {
-  const { data: { session }, error } = await supabase.auth.getSession();
-  
-  if (!session || error) {
-    // console.warn("⚠️ TENTATIVA DE INVASÃO/AÇÃO NÃO AUTORIZADA: Função administrativa chamada sem sessão válida.");
-    
-    // NOTA: Se o seu fluxo de login não usar o padrão de sessão do Supabase,
-    // adapte esta checagem para a sua lógica de autenticação. 
-    // Em produção, você DEVE descomentar a linha abaixo para bloquear a execução:
-    // throw new Error("Acesso negado: Administrador não autenticado.");
+  if (!(await sessaoAdminValida(await cookies()))) {
+    throw new Error('Acesso negado: administrador não autenticado.');
   }
 }
 
@@ -836,6 +833,7 @@ export async function atualizarRodadaPontosCorridos(campeonatoId: number, rodada
 
 export async function recalcularTabelaPontosCorridos(campeonatoId: number) {
   try {
+    await verificarAdmin();
     const db = getDb();
     
     await db.from('classificacao').update({ pts: 0, pj: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0, pp: 0, pc: 0, sp: 0 }).eq('campeonato_id', campeonatoId);
@@ -1723,6 +1721,7 @@ export async function listarAnosHistorico(tipo: 'ranking' | 'recordes' = 'rankin
 
 export async function salvarHistorico(dados: any[], ano: number, tipo: 'ranking' | 'recordes', titulo: string) {
   try {
+    await verificarAdmin();
     const db = getDb();
 
     if (tipo === 'recordes') {
@@ -1794,9 +1793,36 @@ async function salvarTituloCampeao(timeId: number, nomeTime: string, ano: number
   } catch (e) { console.error("Erro interno em salvarTituloCampeao:", e); }
 }
 
+const buscarLigaOficialCache = unstable_cache(async () => {
+  const [ranking, statusCartola] = await Promise.all([
+    buscarRankingCompleto(),
+    fetchCartola('https://api.cartola.globo.com/mercado/status'),
+  ]);
+
+  return {
+    ranking: ranking.slice(0, 5),
+    rodadaEmAndamento: Number(statusCartola?.status_mercado) === 2,
+    atualizadoEm: new Date().toISOString(),
+  };
+}, ['ranking-temporada-home-v1'], { revalidate: 180, tags: ['ranking-temporada-home'] });
+
 export async function buscarLigaOficial() {
-  const ranking = await buscarRankingCompleto();
-  return ranking.slice(0, 5);
+  return buscarLigaOficialCache();
+}
+
+export async function atualizarLigaOficial() {
+  const snapshotAtual = await buscarLigaOficialCache();
+  const tentarNovamenteEm = calcularEsperaRanking(snapshotAtual.atualizadoEm);
+  if (tentarNovamenteEm > 0) {
+    return { ...snapshotAtual, atualizou: false, tentarNovamenteEm };
+  }
+
+  const espera = await reservarAtualizacao('ranking');
+  if (espera > 0) return { ...snapshotAtual, atualizou: false, tentarNovamenteEm: espera };
+
+  revalidateTag('ranking-temporada-home');
+  const snapshotAtualizado = await buscarLigaOficialCache();
+  return { ...snapshotAtualizado, atualizou: true, tentarNovamenteEm: 60 };
 }
 
 export async function buscarMaioresPontuadores() {
@@ -2614,6 +2640,7 @@ export async function atualizarRodadaGrid(campeonatoId: number, rodadaCartola: n
 
 export async function recalcularTabelaGrid(campeonatoId: number) {
   try {
+    await verificarAdmin();
     const db = getDb();
 
     // 1. Zera a pontuação atual de todos os times da liga

@@ -191,7 +191,7 @@ export default function BotaoFinalizarCampeonato({ campeonatoId }: Props) {
                            <Trophy className="text-yellow-500 w-8 h-8 md:w-10 md:h-10" /> Campeões
                         </h2>
                         <p className="text-yellow-500 text-xs font-bold uppercase tracking-[0.4em] mb-10 relative z-10">
-                            Hall da Fama Atualizado
+                            Galeria de Troféus atualizada
                         </p>
 
                         <div className="flex flex-col md:flex-row items-end justify-center gap-6 relative z-10 mb-12">
@@ -204,7 +204,7 @@ export default function BotaoFinalizarCampeonato({ campeonatoId }: Props) {
                                         </div>
                                         <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-gray-400 text-black text-[10px] font-black px-2 py-0.5 rounded-full border border-white">2º</div>
                                     </div>
-                                    <span className="text-gray-300 font-bold text-sm max-w-[100px] truncate">{podiumData[1].nome}</span>
+                                    <span className="max-w-[120px] break-words text-center text-sm font-bold text-gray-300">{podiumData[1].nome}</span>
                                 </div>
                             )}
 
@@ -230,7 +230,7 @@ export default function BotaoFinalizarCampeonato({ campeonatoId }: Props) {
                                         </div>
                                         <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-orange-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full border border-orange-400">3º</div>
                                     </div>
-                                    <span className="text-orange-200 font-bold text-sm max-w-[100px] truncate">{podiumData[2].nome}</span>
+                                    <span className="max-w-[120px] break-words text-center text-sm font-bold text-orange-200">{podiumData[2].nome}</span>
                                 </div>
                             )}
                         </div>

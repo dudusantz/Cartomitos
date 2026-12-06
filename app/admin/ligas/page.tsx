@@ -110,8 +110,12 @@ export default function AdminLigas() {
   async function handleFinalizar(id: number, statusAtual: boolean) {
     if (statusAtual) {
       if (!confirm('Finalizar campeonato? O campeão será enviado para a Galeria de Troféus.')) return
-      await finalizarCampeonato(id)
-      toast.success('Campeonato finalizado.')
+      const res = await finalizarCampeonato(id)
+      if (!res.success) {
+        toast.error(res.msg)
+        return
+      }
+      toast.success(res.msg)
     } else {
       if (!confirm('Reabrir campeonato?')) return
       await reabrirCampeonato(id)

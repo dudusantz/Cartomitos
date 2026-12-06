@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase"
 import { reservarAtualizacao, supabaseAdmin } from "@/lib/supabase-admin"
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache"
 import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
-import { rodadaPodeSerAtualizada, rodadasValidas, ultimaRodadaMataMata } from "@/lib/mata-mata-calendar"
+import { calcularPodioMataMata, rodadaPodeSerAtualizada, rodadasValidas, ultimaRodadaMataMata } from "@/lib/mata-mata-calendar"
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 import { montarMaioresPontuacoes } from "@/lib/round-center"
 import { resumirAgendaTime } from "@/lib/favorite-team"
@@ -200,6 +200,7 @@ export async function atualizarCampeonato(
     if (!error) {
       revalidatePath('/admin/ligas')
       revalidatePath('/campeonatos')
+      revalidatePath('/campeoes')
       revalidatePath(`/campeonatos/${id}`)
     }
     return { success: !error, msg: error ? error.message : 'Campeonato atualizado!' }
@@ -730,6 +731,7 @@ export async function atualizarPlacarManual(
     }
 
     revalidatePath(`/campeonatos/${data.campeonato_id}`)
+    revalidatePath('/campeoes')
     return { success: true }
   } catch (error: any) {
     console.error("Erro em atualizarPlacarManual:", error);
@@ -1159,6 +1161,7 @@ export async function atualizarRodadaMataMata(
     }
     
     revalidatePath(`/campeonatos/${campeonatoId}`)
+    revalidatePath('/campeoes')
     return {
       success: true,
       msg: rodadasFuturas.size > 0
@@ -2256,27 +2259,35 @@ export async function listarTitulosManuais() {
 // 8. BUSCAR GALERIA E PODIUM (CORRIGIDO PARA AGREGADOS E TIPOS MISTOS)
 // ==============================================================================
 
+function ehEliminatorio(tipo: string) {
+  return ['mata-mata', 'mata_mata', 'copa'].includes(tipo);
+}
+
 export async function buscarGaleriaDeTrofeus() {
   const titulosPorTime: Record<number, { nome: string, escudo: string, titulos: string[] }> = {};
-  
-  // 1. PRIMEIRO: Busca títulos manuais (Fonte da Verdade)
-  const { data: manuais } = await supabase.from('titulos_manuais').select('*, times(*)');
+  const [{ data: manuais, error: erroManuais }, { data: campeonatos, error: erroCampeonatos }] = await Promise.all([
+    supabase.from('titulos_manuais').select('*, times(*)'),
+    supabase.from('campeonatos').select('id,nome,ano,tipo,ativo'),
+  ]);
+  if (erroManuais || erroCampeonatos) throw erroManuais ?? erroCampeonatos;
+
+  const titulosDeCopas = new Set((campeonatos ?? [])
+    .filter(camp => ehEliminatorio(camp.tipo))
+    .map(camp => `${camp.nome} (${camp.ano})`));
+
   if (manuais) {
     manuais.forEach((m: any) => {
-        if (!m.times) return;
+        const titulo = `${m.nome_campeonato} (${m.ano})`;
+        if (!m.times || titulosDeCopas.has(titulo)) return;
         if (!titulosPorTime[m.time_id]) titulosPorTime[m.time_id] = { nome: m.times.nome, escudo: m.times.escudo || m.times.url_escudo_png, titulos: [] };
-        titulosPorTime[m.time_id].titulos.push(`${m.nome_campeonato} (${m.ano})`);
+        titulosPorTime[m.time_id].titulos.push(titulo);
     });
   }
 
-  // 2. SEGUNDO: Tenta calcular automático apenas para o que não é manual
-  const { data: campeonatos } = await supabase.from('campeonatos').select('*').eq('ativo', false);
-  
   if (campeonatos) {
-      for (const camp of campeonatos) {
-        // Pula se já existir título manual para este campeonato/ano
+      for (const camp of campeonatos.filter(item => item.ativo === false)) {
         const jaTem = manuais?.some((m:any) => m.nome_campeonato === camp.nome && m.ano === camp.ano);
-        if (jaTem) continue;
+        if (jaTem && !ehEliminatorio(camp.tipo)) continue;
 
         let campeaoId = null;
         let timeInfo = null;
@@ -2285,7 +2296,7 @@ export async function buscarGaleriaDeTrofeus() {
             const { data: lider } = await supabase.from('classificacao').select('*, times(*)').eq('campeonato_id', camp.id).order('pts', { ascending: false }).order('v', { ascending: false }).order('sg', { ascending: false }).limit(1).single();
             if (lider) { campeaoId = lider.time_id; timeInfo = lider.times; }
         } 
-        else if (camp.tipo === 'mata-mata' || camp.tipo === 'mata_mata' || camp.tipo === 'copa') {
+        else if (ehEliminatorio(camp.tipo)) {
             const podium = await buscarPodium(camp.id);
             if (podium && podium.length > 0 && podium[0]) {
                 campeaoId = podium[0].id;
@@ -2320,7 +2331,7 @@ export async function excluirCampeonato(id: number) {
 }
 
 export async function buscarPodium(campeonatoId: number) {
-  const { data: camp } = await supabase.from('campeonatos').select('tipo').eq('id', campeonatoId).single();
+  const { data: camp } = await supabase.from('campeonatos').select('tipo,final_unica').eq('id', campeonatoId).single();
   if (!camp) return [];
 
   let podium: any[] = [];
@@ -2329,80 +2340,12 @@ export async function buscarPodium(campeonatoId: number) {
       const { data } = await supabase.from('classificacao').select('*, times(*)').eq('campeonato_id', campeonatoId).order('pts', { ascending: false }).order('v', { ascending: false }).order('sg', { ascending: false }).limit(3);
       if (data) podium = data.map(d => d.times);
   } 
-  else if (camp.tipo === 'mata-mata' || camp.tipo === 'mata_mata' || camp.tipo === 'copa') {
-      // Busca TODOS os jogos finalizados, ordenados pela última rodada
-      const { data: jogos } = await supabase.from('partidas')
-          .select('*, casa:times!partidas_time_casa_fkey(*), visitante:times!partidas_time_visitante_fkey(*)')
-          .eq('campeonato_id', campeonatoId)
-          .eq('status', 'finalizado')
-          .order('rodada', { ascending: false }); // Última rodada primeiro
-
-      if (jogos && jogos.length > 0) {
-          const maxRodada = jogos[0].rodada;
-          const jogosFinalissimos = jogos.filter((j: any) => j.rodada === maxRodada);
-          
-          if (jogosFinalissimos.length > 0) {
-              const jogoFinal = jogosFinalissimos[0];
-              
-              const jogoIda = jogos.find((j: any) => 
-                  j.rodada === maxRodada - 1 && 
-                  (j.time_casa === jogoFinal.time_visitante || j.time_casa === jogoFinal.time_casa)
-              );
-
-              // Calcula Agregado
-              let pA = parseFloat((jogoFinal.placar_casa || 0).toFixed(2));
-              let pB = parseFloat((jogoFinal.placar_visitante || 0).toFixed(2));
-
-              if (jogoIda) {
-                  if (jogoIda.time_casa === jogoFinal.time_visitante) {
-                      pA += (jogoIda.placar_visitante || 0);
-                      pB += (jogoIda.placar_casa || 0);
-                  } else {
-                      pA += (jogoIda.placar_casa || 0);
-                      pB += (jogoIda.placar_visitante || 0);
-                  }
-              }
-
-              let vencedor = null;
-              let perdedor = null;
-
-              if (pA > pB) {
-                  vencedor = jogoFinal.casa;
-                  perdedor = jogoFinal.visitante;
-              } else if (pB > pA) {
-                  vencedor = jogoFinal.visitante;
-                  perdedor = jogoFinal.casa;
-              } else {
-                  // Empate no Agregado -> Checa Desempate (Pênaltis)
-                  const dC = jogoFinal.desempate_casa;
-                  const dV = jogoFinal.desempate_visitante;
-
-                  if (dC !== null && dV !== null) {
-                      if (dC > dV) {
-                          vencedor = jogoFinal.casa;
-                          perdedor = jogoFinal.visitante;
-                      } else {
-                          vencedor = jogoFinal.visitante;
-                          perdedor = jogoFinal.casa;
-                      }
-                  } else {
-                      vencedor = jogoFinal.casa; 
-                      perdedor = jogoFinal.visitante;
-                  }
-              }
-
-              podium = [vencedor, perdedor];
-              
-              if (jogosFinalissimos.length > 1) {
-                   const jogoDisp3 = jogosFinalissimos[1];
-                   // Lógica simplificada para 3º lugar
-                   let p3A = jogoDisp3.placar_casa || 0;
-                   let p3B = jogoDisp3.placar_visitante || 0;
-                   if (p3A > p3B) podium[2] = jogoDisp3.casa;
-                   else podium[2] = jogoDisp3.visitante;
-              }
-          }
-      }
+  else if (ehEliminatorio(camp.tipo)) {
+    const { data: jogos, error } = await supabase.from('partidas')
+      .select('*, casa:times!partidas_time_casa_fkey(*), visitante:times!partidas_time_visitante_fkey(*)')
+      .eq('campeonato_id', campeonatoId);
+    if (error) throw error;
+    podium = calcularPodioMataMata(jogos ?? [], camp.tipo === 'copa' ? 6 : 0, camp.final_unica === true);
   }
   return podium;
 }
@@ -2416,11 +2359,14 @@ export async function finalizarCampeonato(id: number) {
     if (!camp) return { success: false, msg: "Campeonato não encontrado." };
 
     const podium = await buscarPodium(id);
+    if (ehEliminatorio(camp.tipo) && !podium[0]) {
+      return { success: false, msg: 'Finalize o placar e, se necessário, o desempate da final antes de encerrar a copa.' };
+    }
 
     const { error } = await db.from('campeonatos').update({ ativo: false, data_fim: new Date().toISOString() }).eq('id', id);
     
     if (!error) {
-      if (podium && podium.length > 0 && podium[0]) {
+      if (!ehEliminatorio(camp.tipo) && podium[0]) {
           // Verifica se já tem título para não duplicar
           const { data: temTitulo } = await db.from('titulos_manuais')
               .select('id')

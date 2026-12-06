@@ -37,3 +37,55 @@ export function rodadasValidas(ida: number, volta: number | null, desempate: num
 export function rodadaPodeSerAtualizada(rodada: number, rodadaAtual: number) {
   return Number.isInteger(rodada) && rodada > 0 && Number.isInteger(rodadaAtual) && rodada <= rodadaAtual;
 }
+
+type JogoPodio<T> = {
+  id: number;
+  rodada: number;
+  time_casa: number | null;
+  time_visitante: number | null;
+  status: string;
+  placar_casa: number | null;
+  placar_visitante: number | null;
+  desempate_casa?: number | null;
+  desempate_visitante?: number | null;
+  casa: T | null;
+  visitante: T | null;
+};
+
+export function calcularPodioMataMata<T>(jogos: JogoPodio<T>[], corte: number, finalUnica: boolean): T[] {
+  const ultimaRodada = ultimaRodadaMataMata(jogos, corte);
+  if (!Number.isFinite(ultimaRodada)) return [];
+
+  const ida = jogos.filter(jogo => jogo.rodada === ultimaRodada - 1 && jogo.time_visitante && jogo.status !== 'bye')
+    .sort((a, b) => a.id - b.id);
+  const voltas = jogos.filter(jogo => jogo.rodada === ultimaRodada);
+
+  function resolver(jogo: JogoPodio<T> | undefined): [T, T] | null {
+    if (!jogo || jogo.status !== 'finalizado' || !jogo.casa || !jogo.visitante ||
+        jogo.placar_casa == null || jogo.placar_visitante == null) return null;
+
+    const volta = voltas.find(item =>
+      (item.time_casa === jogo.time_visitante && item.time_visitante === jogo.time_casa) ||
+      (item.time_casa === jogo.time_casa && item.time_visitante === jogo.time_visitante));
+    if ((!volta && !finalUnica) ||
+        (volta && (volta.status !== 'finalizado' || volta.placar_casa == null || volta.placar_visitante == null))) return null;
+
+    const invertido = volta?.time_casa === jogo.time_visitante;
+    const casa = jogo.placar_casa + (invertido ? volta?.placar_visitante ?? 0 : volta?.placar_casa ?? 0);
+    const visitante = jogo.placar_visitante + (invertido ? volta?.placar_casa ?? 0 : volta?.placar_visitante ?? 0);
+    let saldo = Math.round((casa - visitante) * 100);
+    if (saldo === 0) {
+      const decisivo = volta ?? jogo;
+      if (decisivo.desempate_casa == null || decisivo.desempate_visitante == null) return null;
+      saldo = (decisivo.desempate_casa - decisivo.desempate_visitante) * (invertido ? -1 : 1);
+    }
+    if (saldo === 0) return null;
+    return saldo > 0 ? [jogo.casa, jogo.visitante] : [jogo.visitante, jogo.casa];
+  }
+
+  // O gerador insere a decisão do título antes da disputa de terceiro lugar.
+  const final = resolver(ida[0]);
+  if (!final) return [];
+  const terceiro = resolver(ida[1]);
+  return terceiro ? [...final, terceiro[0]] : final;
+}

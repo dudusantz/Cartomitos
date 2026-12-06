@@ -1737,21 +1737,26 @@ export async function salvarHistorico(dados: any[], ano: number, tipo: 'ranking'
     const db = getDb();
 
     if (tipo === 'recordes') {
-        const { data: existe } = await db.from('historico_recordes').select('id').eq('ano', ano).single();
-        if (existe) {
-            await db.from('historico_recordes').update({ dados: dados, titulo: titulo, data_salvamento: new Date() }).eq('id', existe.id);
-            return { success: true, msg: `Recordes de ${ano} atualizados!` };
-        } else {
-            await db.from('historico_recordes').insert([{ ano: ano, titulo: titulo, dados: dados }]);
-            return { success: true, msg: `Recordes de ${ano} salvos!` };
-        }
+        const { error } = await db.from('historico_recordes')
+            .upsert({ ano, titulo, dados, data_salvamento: new Date().toISOString() }, { onConflict: 'ano,titulo' });
+        if (error) throw error;
+        revalidatePath('/historico');
+        revalidatePath(`/historico/${ano}`);
+        return { success: true, msg: `Recordes de ${ano} salvos!` };
     } else {
-        const { data: existe } = await db.from('historico_temporadas').select('id').eq('ano', ano).single();
+        const { data: existe, error: erroConsulta } = await db.from('historico_temporadas').select('id').eq('ano', ano).maybeSingle();
+        if (erroConsulta) throw erroConsulta;
         if (existe) {
-            await db.from('historico_temporadas').update({ ranking_json: dados, data_salvamento: new Date() }).eq('id', existe.id);
+            const { error } = await db.from('historico_temporadas').update({ ranking_json: dados, data_salvamento: new Date() }).eq('id', existe.id);
+            if (error) throw error;
+            revalidatePath('/historico');
+            revalidatePath(`/historico/${ano}`);
             return { success: true, msg: `Ranking de ${ano} atualizado!` };
         }
-        await db.from('historico_temporadas').insert([{ ano: ano, ranking_json: dados }]);
+        const { error } = await db.from('historico_temporadas').insert([{ ano: ano, ranking_json: dados }]);
+        if (error) throw error;
+        revalidatePath('/historico');
+        revalidatePath(`/historico/${ano}`);
         if (dados.length > 0) {
             const campeao = dados[0];
             await salvarTituloCampeao(campeao.id, campeao.time, ano);
@@ -1765,11 +1770,17 @@ export async function salvarHistorico(dados: any[], ano: number, tipo: 'ranking'
 }
 
 export async function buscarHistoricoPorAno(ano: number, tipo: string = 'ranking') {
+  if (!Number.isSafeInteger(ano) || ano <= 0 || ano > 9999) return null;
   if (tipo === 'recordes') {
-    const { data } = await supabase.from('historico_recordes').select('*').eq('ano', ano).single();
-    return data;
+    const { data, error } = await supabase.from('historico_recordes').select('titulo,dados')
+      .eq('ano', ano).order('data_salvamento', { ascending: false });
+    if (error) throw error;
+    return data.find(item => item.titulo === 'Maiores Pontuações' && Array.isArray(item.dados))
+      ?? data.find(item => Array.isArray(item.dados))
+      ?? null;
   }
-  const { data } = await supabase.from('historico_temporadas').select('*').eq('ano', ano).single();
+  const { data, error } = await supabase.from('historico_temporadas').select('*').eq('ano', ano).maybeSingle();
+  if (error) throw error;
   return data;
 }
 

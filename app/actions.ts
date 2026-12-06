@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase"
 import { reservarAtualizacao, supabaseAdmin } from "@/lib/supabase-admin"
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache"
 import { resumirEscalacoes, type EscalacaoRodada } from "@/lib/lineup-stats"
-import { rodadaPodeSerAtualizada, rodadasValidas } from "@/lib/mata-mata-calendar"
+import { rodadaPodeSerAtualizada, rodadasValidas, ultimaRodadaMataMata } from "@/lib/mata-mata-calendar"
 import { deveUsarReservaTemporariamente, type EstadoPartidaCartola } from "@/lib/live-lineup"
 import { montarMaioresPontuacoes } from "@/lib/round-center"
 import { resumirAgendaTime } from "@/lib/favorite-team"
@@ -1031,9 +1031,7 @@ export async function gerarMataMataInteligente(campeonatoId: number, idsOrdenado
 
 export async function atualizarRodadaMataMata(
   campeonatoId: number,
-  fase: number,
-  rodadaIda: number,
-  rodadaVolta: number
+  fase: number
 ) {
   try {
     await verificarAdmin();
@@ -1049,11 +1047,24 @@ export async function atualizarRodadaMataMata(
     if (error) throw error;
     if (!partidas || partidas.length === 0) return { success: false, msg: "Sem jogos nesta fase." };
     
-    const p = partidas as any[];
     const usarDecimais = partidas[0].campeonato?.usar_decimais === true;
-    const { data: campeonato, error: erroCalendario } = await db.from('campeonatos').select('calendario_mata_mata').eq('id', campeonatoId).single();
+    const { data: campeonato, error: erroCalendario } = await db.from('campeonatos').select('tipo,calendario_mata_mata').eq('id', campeonatoId).single();
     if (erroCalendario) throw erroCalendario;
-    const rodadaDesempate = Number(campeonato?.calendario_mata_mata?.[String(fase)]?.desempate) || undefined;
+    const corte = campeonato.tipo === 'copa' ? 6 : 0;
+    if (!['copa', 'mata_mata', 'mata-mata'].includes(campeonato.tipo) ||
+        !Number.isInteger(fase) || fase <= corte || (fase - corte) % 2 !== 1) {
+      return { success: false, msg: 'Selecione uma fase eliminatória válida.' };
+    }
+    const salvo = campeonato.calendario_mata_mata?.[String(fase)];
+    const rodadaIda = Number(salvo?.ida ?? partidas.find(jogo => jogo.rodada === fase)?.rodada_cartola);
+    const temVolta = partidas.some(jogo => jogo.rodada === fase + 1);
+    const rodadaVolta = temVolta ? Number(salvo?.volta ?? partidas.find(jogo => jogo.rodada === fase + 1)?.rodada_cartola) : null;
+    const rodadaDesempate = Number(salvo?.desempate) || undefined;
+    if (!rodadasValidas(rodadaIda, rodadaVolta, rodadaDesempate ?? null) ||
+        partidas.some(jogo => jogo.status === 'finalizado' &&
+          Number(jogo.rodada_cartola) !== (jogo.rodada === fase ? rodadaIda : rodadaVolta))) {
+      return { success: false, msg: 'Confira e salve o calendário desta fase antes de atualizar os resultados.' };
+    }
 
     const statusCartola = await fetchCartola('https://api.cartola.globo.com/mercado/status');
     const rodadaAtualCartola = Number(statusCartola?.rodada_atual);
@@ -1063,38 +1074,14 @@ export async function atualizarRodadaMataMata(
 
     const rodadasFuturas = new Set<number>();
     let quantidadeAtualizada = 0;
-    let corrigiuAvancoIndevido = false;
     for (const jogo of partidas) {
-        let r = 0;
-        if (jogo.rodada === fase) r = rodadaIda;
-        else if (jogo.rodada === fase + 1) r = rodadaVolta;
-
-        if (r > 0 && !rodadaPodeSerAtualizada(r, rodadaAtualCartola)) {
+        const r = jogo.rodada === fase ? rodadaIda : rodadaVolta;
+        if (r === null) continue;
+        if (!rodadaPodeSerAtualizada(r, rodadaAtualCartola)) {
           rodadasFuturas.add(r);
-          if (jogo.status === 'finalizado') {
-            const { error: erroCorrecao } = await db.from('partidas').update({
-              placar_casa: null,
-              placar_visitante: null,
-              pontos_reais_casa: null,
-              pontos_reais_visitante: null,
-              desempate_casa: null,
-              desempate_visitante: null,
-              rodada_desempate: null,
-              status: 'agendado'
-            }).eq('id', jogo.id);
-            if (erroCorrecao) throw erroCorrecao;
-            corrigiuAvancoIndevido = true;
-          }
           continue;
         }
         if (r > 0 && await atualizarJogoIndividual(jogo, r, usarDecimais)) quantidadeAtualizada += 1;
-    }
-
-    if (corrigiuAvancoIndevido) {
-      const { error: erroLimpeza } = await db.from('partidas').delete()
-        .eq('campeonato_id', campeonatoId)
-        .gt('rodada', fase + 1);
-      if (erroLimpeza) throw erroLimpeza;
     }
 
     // O desempate é automático. Antes da R38, usa exclusivamente a rodada
@@ -1175,7 +1162,7 @@ export async function atualizarRodadaMataMata(
     return {
       success: true,
       msg: rodadasFuturas.size > 0
-        ? `Resultados disponíveis atualizados. ${[...rodadasFuturas].map(r => `R${r}`).join(' e ')} ainda não começou; a chave não avançou.${corrigiuAvancoIndevido ? ' O avanço incorreto anterior foi removido.' : ''}`
+        ? `Resultados disponíveis atualizados. ${[...rodadasFuturas].map(r => `R${r}`).join(' e ')} ainda não começou; a chave não avançou.`
         : quantidadeAtualizada === 0
           ? 'A API do Cartola ainda não possui pontuações válidas para esta fase.'
           : desempatesPendentes > 0
@@ -1198,6 +1185,15 @@ async function verificarEAvancarFase(campeonatoId: number, rodadaAtual: number) 
     const rodadaIda = ehIda ? rodadaAtual : rodadaAtual - 1;
     const rodadaVolta = rodadaIda + 1;
 
+    const { data: camp, error: erroCamp } = await db.from('campeonatos').select('tipo,final_unica,calendario_mata_mata').eq('id', campeonatoId).single();
+    if (erroCamp) throw erroCamp;
+    const corte = camp.tipo === 'copa' ? 6 : 0;
+    const proximaRodada = rodadaIda + 2;
+    const { data: jogosIniciais, error: erroJogosIniciais } = await db.from('partidas')
+      .select('rodada,time_casa,time_visitante').eq('campeonato_id', campeonatoId).eq('rodada', corte + 1);
+    if (erroJogosIniciais) throw erroJogosIniciais;
+    if (!jogosIniciais?.length || proximaRodada > ultimaRodadaMataMata(jogosIniciais, corte)) return;
+
     const { data: jogosFase } = await db.from('partidas')
       .select('*')
       .eq('campeonato_id', campeonatoId)
@@ -1208,7 +1204,6 @@ async function verificarEAvancarFase(campeonatoId: number, rodadaAtual: number) 
     const pendentes = jogosFase.filter((j: any) => j.status !== 'finalizado' && j.status !== 'bye');
     if (pendentes.length > 0) return; 
 
-    const proximaRodada = rodadaIda + 2;
     const { data: existe } = await db.from('partidas').select('id').eq('campeonato_id', campeonatoId).eq('rodada', proximaRodada).limit(1);
     if (existe && existe.length > 0) return; 
 
@@ -1286,7 +1281,6 @@ async function verificarEAvancarFase(campeonatoId: number, rodadaAtual: number) 
 
     if (classificados.length < 2) return;
 
-    const { data: camp } = await db.from('campeonatos').select('final_unica,calendario_mata_mata').eq('id', campeonatoId).single();
     const ehFinal = classificados.length === 2;
     const criarJogoUnico = ehFinal && (camp?.final_unica === true);
 

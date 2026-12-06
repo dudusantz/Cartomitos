@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import ModalConfrontoAoVivo from "./ModalConfrontoAoVivo";
 import MataMataBracket, { type JogoBracket } from "../MataMataBracket";
 import CompartilharCampeonato from "./CompartilharCampeonato";
+import { jogosDoChaveamento } from "@/lib/mata-mata-calendar";
 
 interface Props {
   campeonatoId: number;
@@ -45,8 +46,7 @@ export default function MataMataPublico({
         setLoading(true);
         const dados = await listarPartidas(campeonatoId);
 
-        const jogosMataMata: JogoBracket[] = dados
-          .filter((p: any) => p.rodada > rodadasCorte)
+        const jogosMataMata: JogoBracket[] = jogosDoChaveamento(dados, rodadasCorte)
           .map((p: any) => ({
             ...p,
             rodada_cartola: p.rodada_cartola,

@@ -1,10 +1,30 @@
 export function fasesPrevistas(participantes: number, rodadasExistentes: number[]) {
-  const total = Math.max(
-    Math.ceil(Math.log2(Math.max(1, participantes))),
-    ...rodadasExistentes.map((rodada) => Math.ceil(rodada / 2)),
-    0,
-  );
+  const total = participantes >= 2
+    ? Math.ceil(Math.log2(participantes))
+    : Math.max(0, ...rodadasExistentes.map((rodada) => Math.ceil(rodada / 2)));
   return Array.from({ length: total }, (_, indice) => indice * 2 + 1);
+}
+
+type JogoCalendario = { rodada: number; time_casa: number | null; time_visitante: number | null };
+
+export function participantesMataMata(jogos: JogoCalendario[], primeiraIda: number) {
+  const times = new Set<number>();
+  for (const jogo of jogos) {
+    if (jogo.rodada !== primeiraIda) continue;
+    if (jogo.time_casa) times.add(jogo.time_casa);
+    if (jogo.time_visitante) times.add(jogo.time_visitante);
+  }
+  return times.size;
+}
+
+export function ultimaRodadaMataMata(jogos: JogoCalendario[], rodadasCorte: number) {
+  const participantes = participantesMataMata(jogos, rodadasCorte + 1);
+  return participantes >= 2 ? rodadasCorte + 2 * Math.ceil(Math.log2(participantes)) : Infinity;
+}
+
+export function jogosDoChaveamento<T extends JogoCalendario>(jogos: T[], rodadasCorte: number): T[] {
+  const ultimaRodada = ultimaRodadaMataMata(jogos, rodadasCorte);
+  return jogos.filter((jogo) => jogo.rodada > rodadasCorte && jogo.rodada <= ultimaRodada);
 }
 
 export function rodadasValidas(ida: number, volta: number | null, desempate: number | null) {

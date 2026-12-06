@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase"
 import { listarPartidas, buscarParciaisAoVivo } from "@/app/actions"
 import MataMataBracket from '@/app/components/MataMataBracket'
 import { ChevronLeft, Trophy, AlertCircle } from 'lucide-react'
+import { jogosDoChaveamento } from '@/lib/mata-mata-calendar'
 
 export default function PaginaMataMataPublica() {
   const { id } = useParams()
@@ -40,15 +41,14 @@ export default function PaginaMataMataPublica() {
 
     // 2. Define o corte (Se mata-mata começa na 19, o corte é 18)
     // Se não tiver definido no banco, assume 0 (pega tudo)
-    const rodadaInicio = dadosLiga?.rodada_mata_mata || 1
+    const rodadaInicio = dadosLiga?.tipo === 'copa' ? 7 : dadosLiga?.rodada_mata_mata || 1
     const rodadasCorte = rodadaInicio - 1
 
     // 3. Busca jogos
     const dadosJogos = await listarPartidas(campeonatoId)
 
     // 4. FILTRA e NORMALIZA para o Bracket entender (Transforma rodada 19 em 1, 20 em 2...)
-    const jogosProcessados = dadosJogos
-        .filter((j: any) => j.rodada > rodadasCorte)
+    const jogosProcessados = jogosDoChaveamento(dadosJogos, rodadasCorte)
         .map((j: any) => ({
             ...j,
             rodada: j.rodada - rodadasCorte, // Normalização Essencial

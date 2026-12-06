@@ -12,7 +12,7 @@ import {
 import MataMataBracket from './MataMataBracket'
 import { ModalConfirmacao } from './ModalConfirmacao' 
 import SorteioMataMata from './admin/SorteioMataMata'
-import { fasesPrevistas } from '@/lib/mata-mata-calendar'
+import { fasesPrevistas, jogosDoChaveamento, participantesMataMata } from '@/lib/mata-mata-calendar'
 import { RefreshCw, Trash2, Trophy, Save, Edit3, Eye, Wand2, CalendarDays } from 'lucide-react'
 
 interface Props {
@@ -47,8 +47,7 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
     setLoading(true)
     const todosJogos = await listarPartidas(campeonatoId) || []
     
-    const jogosMataMata = todosJogos
-      .filter((p: any) => p.rodada > rodadasCorte)
+    const jogosMataMata = jogosDoChaveamento(todosJogos, rodadasCorte)
       .map((p: any) => ({ ...p, rodada_bracket: p.rodada - rodadasCorte }))
     
     setPartidas(jogosMataMata)
@@ -56,7 +55,7 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
   }
 
   const fasesDisponiveis = [...new Set(partidas.map(p => p.rodada_bracket))].sort((a, b) => a - b)
-  const participantesIniciais = new Set(partidas.filter(p => p.rodada_bracket === 1).flatMap(p => [p.time_casa, p.time_visitante].filter(Boolean))).size
+  const participantesIniciais = participantesMataMata(partidas, rodadasCorte + 1)
   const fasesIda = fasesPrevistas(participantesIniciais, fasesDisponiveis)
   const totalFases = fasesIda.length
   const isJogoUnico = (fase: number) => fase === fasesIda[fasesIda.length - 1] &&
@@ -115,7 +114,7 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
 
   // --- AÇÕES ---
 
-  async function persistirCalendario(mostrarToast = true) {
+  async function persistirCalendario() {
     const fase = Number(faseAtual)
     const ida = Number(rodadaIda)
     const volta = isJogoUnico(fase) ? null : rodadaVolta === '' ? 0 : Number(rodadaVolta)
@@ -123,7 +122,7 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
     const res = await salvarCalendarioMataMata(campeonatoId, fase + rodadasCorte, ida, volta, desempate)
     if (!res.success) { toast.error(res.msg); return false }
     setCalendario(atual => ({ ...atual, [String(fase + rodadasCorte)]: { ida, volta, desempate } }))
-    if (mostrarToast) toast.success(res.msg)
+    toast.success(res.msg)
     return true
   }
 
@@ -135,27 +134,20 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
   }
 
   async function handleAtualizarAPI() {
-    const f = Number(faseAtual)
-    const unico = isJogoUnico(f)
     setLoading(true)
-    if (!await persistirCalendario(false)) { setLoading(false); return }
-    const rodadaReal = f + rodadasCorte
-    const volta = unico ? 0 : Number(rodadaVolta)
-    
-    const res = await atualizarRodadaMataMata(
-      campeonatoId,
-      rodadaReal,
-      Number(rodadaIda),
-      volta
-    )
-    
-    if(res.success) { 
-        toast.success(res.msg); 
-        carregarDados(); 
-    } else {
+    try {
+      const res = await atualizarRodadaMataMata(campeonatoId, Number(faseAtual) + rodadasCorte)
+      if (res.success) {
+        toast.success(res.msg)
+        await carregarDados()
+      } else {
         toast.error(res.msg)
+      }
+    } catch {
+      toast.error('Não foi possível atualizar os resultados.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   async function handleLimpar() {
@@ -313,7 +305,7 @@ export default function PainelMataMata({ campeonatoId, rodadasCorte, bloquearGer
                         {!isJogoUnico(Number(faseAtual)) && <label className="block"><span className="mb-2 block text-xs font-bold text-slate-300">Rodada de volta</span><input type="number" min="1" max="38" placeholder="Ex.: 19" className="h-14 w-full rounded-xl border border-white/10 bg-[#0a0c0a] px-4 font-mono text-lg font-bold text-white outline-none transition focus:border-[#f4b900] focus:ring-2 focus:ring-[#f4b900]/20" value={rodadaVolta} onChange={e => setRodadaVolta(e.target.value)} /></label>}
                         <label className="block"><span className="mb-2 block text-xs font-bold text-slate-300">Desempate <span className="font-normal text-slate-500">· opcional</span></span><input type="number" min="1" max="38" placeholder="Automático" className="h-14 w-full rounded-xl border border-white/10 bg-[#0a0c0a] px-4 font-mono text-base font-bold text-white outline-none transition focus:border-[#f4b900] focus:ring-2 focus:ring-[#f4b900]/20" value={rodadaDesempate} onChange={e => setRodadaDesempate(e.target.value)} /></label>
                       </div>
-                      <p className="mt-3 max-w-2xl text-xs leading-relaxed text-slate-500">Sem rodada de desempate, o sistema usa a rodada seguinte do Cartola. Na R38, busca uma rodada anterior sem empate.</p>
+                      <p className="mt-3 max-w-2xl text-xs leading-relaxed text-slate-400">Salve as alterações do calendário antes de atualizar os resultados. O desempate automático usa a rodada seguinte do Cartola. Na R38, busca uma rodada anterior sem empate.</p>
 
                       <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-white/10 pt-5">
                         <button onClick={handleSalvarCalendario} disabled={loading} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#f4b900] px-5 text-xs font-black text-black transition hover:bg-[#ffd12a] active:translate-y-px disabled:opacity-50"><Save size={15} /> Salvar calendário</button>
